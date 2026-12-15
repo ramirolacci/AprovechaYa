@@ -4,16 +4,20 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   Camera,
-  CheckCircle2,
   List,
+  LogIn,
+  LogOut,
   Map as MapIcon,
   MapPin,
   Search,
   ShoppingBag,
   Store,
+  ThumbsDown,
+  ThumbsUp,
   Wallet,
 } from "lucide-react";
 import type { BankPromo, NearbyOffer, NearbyStore, OfferCategory } from "@/types/database";
+import { createClient } from "@/lib/supabase/client";
 import {
   computeWalletPrice,
   formatArs,
@@ -22,6 +26,8 @@ import {
 } from "@/lib/pricing";
 import { LocationModal } from "./LocationModal";
 import { ChanguitoView, type ShoppingItem } from "./ChanguitoView";
+import { AuthModal } from "./AuthModal";
+import { CazarOfertaModal } from "./CazarOfertaModal";
 
 const StoreMap = dynamic(
   () => import("./StoreMap").then((mod) => mod.StoreMap),
@@ -72,7 +78,11 @@ export function AprovechaYaApp() {
 
   const [tab, setTab] = useState<"radar" | "changuito">("radar");
   const [viewMode, setViewMode] = useState<"list" | "map">("list");
-  const [cazarInfoOpen, setCazarInfoOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [cazarModalOpen, setCazarModalOpen] = useState(false);
+  const [user, setUser] = useState<{ id: string; email?: string } | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [votingId, setVotingId] = useState<string | null>(null);
 
   const [offers, setOffers] = useState<NearbyOffer[]>([]);
   const [stores, setStores] = useState<NearbyStore[]>([]);
@@ -96,6 +106,22 @@ export function AprovechaYaApp() {
       // Ignorar si el navegador bloquea storage
     }
   }, [cartItems]);
+
+  // Sesión de usuario Supabase
+  useEffect(() => {
+    const supabase = createClient();
+    supabase.auth.getUser().then(({ data }) => {
+      setUser(data.user ? { id: data.user.id, email: data.user.email } : null);
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(
+        session?.user ? { id: session.user.id, email: session.user.email } : null
+      );
+    });
+    return () => subscription.unsubscribe();
+  }, []);
 
   const requestGps = useCallback(() => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -185,7 +211,41 @@ export function AprovechaYaApp() {
     return () => {
       cancelled = true;
     };
-  }, [location.lat, location.lng, radius, category]);
+  }, [location.lat, location.lng, radius, category, refreshKey]);
+
+  async function handleVote(offerId: string, vote: 1 | -1) {
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    setVotingId(offerId);
+    try {
+      const res = await fetch(`/api/offers/${offerId}/vote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vote }),
+      });
+      if (res.ok) {
+        setRefreshKey((k) => k + 1);
+      }
+    } finally {
+      setVotingId(null);
+    }
+  }
+
+  async function handleSignOut() {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    setUser(null);
+  }
+
+  function handleOpenCazar() {
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    setCazarModalOpen(true);
+  }
 
   const walletOptions = useMemo(() => {
     const names = Array.from(new Set(bankPromos.map((p) => p.wallet_name)));
@@ -232,14 +292,37 @@ export function AprovechaYaApp() {
             <h1 className="text-xl font-bold tracking-tight">AprovechaYa</h1>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setLocationModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#ECEBE6]/12 hover:bg-[#ECEBE6]/20 px-3 py-1.5 text-xs font-medium text-[#ECEBE6] transition-colors max-w-[190px]"
-          >
-            <MapPin className="w-3.5 h-3.5 text-[#FF7A12] shrink-0" />
-            <span className="truncate">{location.label}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setLocationModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#ECEBE6]/12 hover:bg-[#ECEBE6]/20 px-3 py-1.5 text-xs font-medium text-[#ECEBE6] transition-colors max-w-[160px]"
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#FF7A12] shrink-0" />
+              <span className="truncate">{location.label}</span>
+            </button>
+
+            {user ? (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title={`Salir (${user.email ?? "usuario"})`}
+                className="inline-flex items-center gap-1 rounded-full bg-[#ECEBE6]/12 hover:bg-[#ECEBE6]/20 px-2.5 py-1.5 text-xs font-medium text-[#ECEBE6]"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Salir</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="inline-flex items-center gap-1 rounded-full bg-[#FF7A12] hover:bg-[#E86804] px-3 py-1.5 text-xs font-bold text-white"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Entrar</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {tab === "radar" && (
@@ -436,10 +519,28 @@ export function AprovechaYaApp() {
                           )}
                         </div>
 
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#ECEBE6] px-2.5 py-1 text-[11px] font-semibold text-[#263447]">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#1E7E53]" />
-                          {offer.upvotes} confirman
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={votingId === offer.offer_id}
+                            onClick={() => handleVote(offer.offer_id, 1)}
+                            className="inline-flex items-center gap-1 rounded-full bg-[#ECEBE6] hover:bg-[#DAD7CE] px-2.5 py-1 text-[11px] font-semibold text-[#263447] disabled:opacity-50"
+                            title="Confirmar que sigue vigente"
+                          >
+                            <ThumbsUp className="w-3.5 h-3.5 text-[#1E7E53]" />
+                            {offer.upvotes}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={votingId === offer.offer_id}
+                            onClick={() => handleVote(offer.offer_id, -1)}
+                            className="inline-flex items-center gap-1 rounded-full bg-[#ECEBE6] hover:bg-[#DAD7CE] px-2.5 py-1 text-[11px] font-semibold text-[#435368] disabled:opacity-50"
+                            title="Reportar que ya subió o no está"
+                          >
+                            <ThumbsDown className="w-3.5 h-3.5" />
+                            {offer.downvotes}
+                          </button>
+                        </div>
                       </div>
                     </article>
                   );
@@ -490,27 +591,20 @@ export function AprovechaYaApp() {
         )}
       </main>
 
-      {/* Modal informativo de Cazar Oferta (listo para Fase 3) */}
-      {cazarInfoOpen && (
-        <div className="fixed inset-0 z-50 bg-[#263447]/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-[#ECEBE6] rounded-t-3xl sm:rounded-3xl p-5 border border-[#DAD7CE] space-y-3">
-            <h2 className="text-lg font-bold text-[#263447]">
-              Cazar oferta con foto (Fase 3)
-            </h2>
-            <p className="text-sm text-[#435368] leading-relaxed">
-              Acá vas a poder sacar una foto al cartel de la góndola en cualquier súper del
-              país y nuestra IA va a leer el producto, el precio y la promo en segundos para
-              compartirlo con el barrio.
-            </p>
-            <button
-              type="button"
-              onClick={() => setCazarInfoOpen(false)}
-              className="w-full rounded-xl bg-[#263447] text-[#ECEBE6] py-2.5 text-sm font-semibold"
-            >
-              Entendido
-            </button>
-          </div>
-        </div>
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onSuccess={() => setRefreshKey((k) => k + 1)}
+      />
+
+      {user && (
+        <CazarOfertaModal
+          open={cazarModalOpen}
+          onClose={() => setCazarModalOpen(false)}
+          stores={stores}
+          userId={user.id}
+          onPublished={() => setRefreshKey((k) => k + 1)}
+        />
       )}
 
       <LocationModal
@@ -544,7 +638,7 @@ export function AprovechaYaApp() {
 
           <button
             type="button"
-            onClick={() => setCazarInfoOpen(true)}
+            onClick={handleOpenCazar}
             className="inline-flex items-center gap-2 rounded-full bg-[#FF7A12] hover:bg-[#E86804] text-white px-5 py-2.5 text-sm font-bold shadow-sm transition-colors"
           >
             <Camera className="w-4 h-4" />
