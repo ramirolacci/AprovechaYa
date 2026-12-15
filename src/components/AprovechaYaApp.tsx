@@ -15,6 +15,7 @@ import {
   ThumbsDown,
   ThumbsUp,
   Wallet,
+  WifiOff,
 } from "lucide-react";
 import type { BankPromo, NearbyOffer, NearbyStore, OfferCategory } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
@@ -24,10 +25,16 @@ import {
   formatDistance,
   promoTypeLabel,
 } from "@/lib/pricing";
-import { LocationModal } from "./LocationModal";
+import {
+  formatMinutesAgo,
+  loadOfflineSnapshot,
+  saveOfflineSnapshot,
+} from "@/lib/offline-cache";
+import { LocationModal, type FavoriteZone } from "./LocationModal";
 import { ChanguitoView, type ShoppingItem } from "./ChanguitoView";
 import { AuthModal } from "./AuthModal";
 import { CazarOfertaModal } from "./CazarOfertaModal";
+import { InstallPwaBanner } from "./InstallPwaBanner";
 
 const StoreMap = dynamic(
   () => import("./StoreMap").then((mod) => mod.StoreMap),
@@ -59,6 +66,7 @@ const RADII = [
 ];
 
 const STORAGE_KEY_CART = "aprovechaya_changuito_v1";
+const STORAGE_KEY_FAVS = "aprovechaya_favorite_zones_v1";
 
 export function AprovechaYaApp() {
   // Ubicación por defecto inicial (Hurlingham) hasta que el usuario active GPS o elija su ciudad
@@ -83,6 +91,25 @@ export function AprovechaYaApp() {
   const [user, setUser] = useState<{ id: string; email?: string } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [votingId, setVotingId] = useState<string | null>(null);
+  const [offlineInfo, setOfflineInfo] = useState<number | null>(null);
+
+  const [favoriteZones, setFavoriteZones] = useState<FavoriteZone[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY_FAVS);
+      return saved ? (JSON.parse(saved) as FavoriteZone[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY_FAVS, JSON.stringify(favoriteZones));
+    } catch {
+      // Ignorar si storage está bloqueado
+    }
+  }, [favoriteZones]);
 
   const [offers, setOffers] = useState<NearbyOffer[]>([]);
   const [stores, setStores] = useState<NearbyStore[]>([]);
@@ -189,18 +216,56 @@ export function AprovechaYaApp() {
           }),
         ]);
 
+        let nextOffers = offers;
+        let nextPromos = bankPromos;
+        let nextStores = stores;
+
         if (!cancelled && offersRes.ok) {
           const data = (await offersRes.json()) as {
             offers: NearbyOffer[];
             bankPromos: BankPromo[];
           };
-          setOffers(data.offers ?? []);
-          setBankPromos(data.bankPromos ?? []);
+          nextOffers = data.offers ?? [];
+          nextPromos = data.bankPromos ?? [];
+          setOffers(nextOffers);
+          setBankPromos(nextPromos);
         }
 
         if (!cancelled && storesRes.ok) {
           const data = (await storesRes.json()) as { stores: NearbyStore[] };
-          setStores(data.stores ?? []);
+          nextStores = data.stores ?? [];
+          setStores(nextStores);
+        }
+
+        if (!cancelled && (offersRes.ok || storesRes.ok)) {
+          setOfflineInfo(null);
+          saveOfflineSnapshot({
+            locationLabel: location.label,
+            lat: location.lat,
+            lng: location.lng,
+            offers: nextOffers,
+            stores: nextStores,
+            bankPromos: nextPromos,
+            savedAt: Date.now(),
+          });
+        } else if (!cancelled) {
+          const cached = loadOfflineSnapshot();
+          if (cached) {
+            setOffers(cached.offers);
+            setStores(cached.stores);
+            setBankPromos(cached.bankPromos);
+            setOfflineInfo(cached.savedAt);
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          const cached = loadOfflineSnapshot();
+          if (cached) {
+            setOffers(cached.offers);
+            setStores(cached.stores);
+            setBankPromos(cached.bankPromos);
+            setOfflineInfo(cached.savedAt);
+          }
         }
       } finally {
         if (!cancelled) setLoadingData(false);
@@ -211,7 +276,19 @@ export function AprovechaYaApp() {
     return () => {
       cancelled = true;
     };
-  }, [location.lat, location.lng, radius, category, refreshKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.lat, location.lng, location.label, radius, category, refreshKey]);
+
+  function handleSaveFavorite(label: string, lat: number, lng: number) {
+    setFavoriteZones((prev) => [
+      ...prev.filter((z) => z.label.toLowerCase() !== label.toLowerCase()),
+      { id: `${Date.now()}`, label, lat, lng },
+    ]);
+  }
+
+  function handleRemoveFavorite(id: string) {
+    setFavoriteZones((prev) => prev.filter((z) => z.id !== id));
+  }
 
   async function handleVote(offerId: string, vote: 1 | -1) {
     if (!user) {
@@ -342,6 +419,18 @@ export function AprovechaYaApp() {
       </header>
 
       <main className="flex-1 w-full max-w-xl mx-auto px-4 pt-4 space-y-4">
+        <InstallPwaBanner />
+
+        {offlineInfo && (
+          <div className="bg-[#FFFFFF] border border-[#FF7A12]/50 rounded-2xl px-3.5 py-2.5 flex items-center gap-2 text-xs text-[#263447]">
+            <WifiOff className="w-4 h-4 text-[#FF7A12] shrink-0" />
+            <span>
+              Sin conexión · Mostrando últimas ofertas guardadas (
+              {formatMinutesAgo(offlineInfo)}).
+            </span>
+          </div>
+        )}
+
         {tab === "changuito" ? (
           <ChanguitoView
             items={cartItems}
@@ -615,6 +704,10 @@ export function AprovechaYaApp() {
         }
         onRequestGps={requestGps}
         gpsLoading={gpsLoading}
+        currentLocation={location}
+        favoriteZones={favoriteZones}
+        onSaveFavorite={handleSaveFavorite}
+        onRemoveFavorite={handleRemoveFavorite}
       />
 
       {/* Navegación inferior pensada para una sola mano */}

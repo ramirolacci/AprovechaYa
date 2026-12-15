@@ -1,7 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { MapPin, Navigation, Search, X } from "lucide-react";
+import { Bookmark, MapPin, Navigation, Search, Trash2, X } from "lucide-react";
+
+export interface FavoriteZone {
+  id: string;
+  label: string;
+  lat: number;
+  lng: number;
+}
 
 interface GeocodeOption {
   label: string;
@@ -15,6 +22,10 @@ interface LocationModalProps {
   onSelectLocation: (lat: number, lng: number, label: string) => void;
   onRequestGps: () => void;
   gpsLoading: boolean;
+  currentLocation: { lat: number; lng: number; label: string };
+  favoriteZones: FavoriteZone[];
+  onSaveFavorite: (label: string, lat: number, lng: number) => void;
+  onRemoveFavorite: (id: string) => void;
 }
 
 const QUICK_CITIES: GeocodeOption[] = [
@@ -31,10 +42,15 @@ export function LocationModal({
   onSelectLocation,
   onRequestGps,
   gpsLoading,
+  currentLocation,
+  favoriteZones,
+  onSaveFavorite,
+  onRemoveFavorite,
 }: LocationModalProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<GeocodeOption[]>([]);
   const [searching, setSearching] = useState(false);
+  const [favName, setFavName] = useState("");
 
   if (!open) return null;
 
@@ -123,6 +139,65 @@ export function LocationModal({
             ))}
           </div>
         )}
+
+        {/* Zonas Favoritas */}
+        <div className="bg-[#FFFFFF] rounded-2xl border border-[#DAD7CE] p-3.5 space-y-2.5">
+          <p className="text-xs font-semibold text-[#435368] uppercase tracking-wide flex items-center gap-1.5">
+            <Bookmark className="w-3.5 h-3.5 text-[#FF7A12]" />
+            Mis zonas favoritas
+          </p>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={favName}
+              onChange={(e) => setFavName(e.target.value)}
+              placeholder={`Guardar "${currentLocation.label}" como (ej. Casa)...`}
+              className="flex-1 rounded-xl bg-[#ECEBE6]/60 border border-[#DAD7CE] px-3 py-2 text-xs text-[#263447] outline-none focus:ring-2 focus:ring-[#FF7A12]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const name = favName.trim() || currentLocation.label;
+                onSaveFavorite(name, currentLocation.lat, currentLocation.lng);
+                setFavName("");
+              }}
+              className="rounded-xl bg-[#263447] text-[#ECEBE6] px-3 py-2 text-xs font-semibold shrink-0"
+            >
+              Guardar
+            </button>
+          </div>
+
+          {favoriteZones.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {favoriteZones.map((zone) => (
+                <div
+                  key={zone.id}
+                  className="inline-flex items-center rounded-full bg-[#ECEBE6] border border-[#DAD7CE] text-xs font-medium text-[#263447]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectLocation(zone.lat, zone.lng, zone.label);
+                      onClose();
+                    }}
+                    className="pl-3 pr-1.5 py-1 hover:text-[#FF7A12]"
+                  >
+                    {zone.label}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveFavorite(zone.id)}
+                    aria-label={`Quitar ${zone.label}`}
+                    className="pr-2 pl-0.5 py-1 text-[#435368] hover:text-[#263447]"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         <div className="space-y-1.5">
           <p className="text-xs font-semibold text-[#435368] uppercase tracking-wide">
