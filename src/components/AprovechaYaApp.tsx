@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import {
   Camera,
   List,
@@ -678,6 +679,16 @@ export function AprovechaYaApp() {
             )}
           </>
         )}
+
+        <footer className="pt-4 pb-2 text-center text-[11px] text-[#435368] flex items-center justify-center gap-3">
+          <Link href="/privacidad" className="hover:text-[#263447] underline">
+            Privacidad
+          </Link>
+          <span>·</span>
+          <Link href="/terminos" className="hover:text-[#263447] underline">
+            Términos de uso
+          </Link>
+        </footer>
       </main>
 
       <AuthModal
