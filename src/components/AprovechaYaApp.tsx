@@ -36,6 +36,7 @@ import { ChanguitoView, type ShoppingItem } from "./ChanguitoView";
 import { AuthModal } from "./AuthModal";
 import { CazarOfertaModal } from "./CazarOfertaModal";
 import { InstallPwaBanner } from "./InstallPwaBanner";
+import { BrandLogo } from "./BrandLogo";
 
 const StoreMap = dynamic(
   () => import("./StoreMap").then((mod) => mod.StoreMap),
@@ -116,6 +117,7 @@ export function AprovechaYaApp() {
   const [stores, setStores] = useState<NearbyStore[]>([]);
   const [bankPromos, setBankPromos] = useState<BankPromo[]>([]);
   const [loadingData, setLoadingData] = useState(true);
+  const [loadingStores, setLoadingStores] = useState(true);
 
   const [cartItems, setCartItems] = useState<ShoppingItem[]>(() => {
     if (typeof window === "undefined") return [];
@@ -200,76 +202,75 @@ export function AprovechaYaApp() {
     let cancelled = false;
     async function loadAreaData() {
       setLoadingData(true);
-      try {
-        const catParam = category !== "all" ? `&category=${category}` : "";
-        const [offersRes, storesRes] = await Promise.all([
-          fetch(
-            `/api/offers/nearby?lat=${location.lat}&lng=${location.lng}&radius=${radius}${catParam}`
-          ),
-          fetch("/api/stores/discover", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              lat: location.lat,
-              lng: location.lng,
-              radius,
-            }),
-          }),
-        ]);
+      setLoadingStores(true);
+      const catParam = category !== "all" ? `&category=${category}` : "";
 
-        let nextOffers = offers;
-        let nextPromos = bankPromos;
-        let nextStores = stores;
-
-        if (!cancelled && offersRes.ok) {
-          const data = (await offersRes.json()) as {
+      // 1. Ofertas desde Supabase (rápido ~150ms): no bloqueamos esperando a OpenStreetMap
+      const offersPromise = fetch(
+        `/api/offers/nearby?lat=${location.lat}&lng=${location.lng}&radius=${radius}${catParam}`
+      )
+        .then(async (res) => {
+          if (!res.ok) throw new Error("offers_error");
+          const data = (await res.json()) as {
             offers: NearbyOffer[];
             bankPromos: BankPromo[];
           };
-          nextOffers = data.offers ?? [];
-          nextPromos = data.bankPromos ?? [];
-          setOffers(nextOffers);
-          setBankPromos(nextPromos);
-        }
-
-        if (!cancelled && storesRes.ok) {
-          const data = (await storesRes.json()) as { stores: NearbyStore[] };
-          nextStores = data.stores ?? [];
-          setStores(nextStores);
-        }
-
-        if (!cancelled && (offersRes.ok || storesRes.ok)) {
-          setOfflineInfo(null);
-          saveOfflineSnapshot({
-            locationLabel: location.label,
-            lat: location.lat,
-            lng: location.lng,
-            offers: nextOffers,
-            stores: nextStores,
-            bankPromos: nextPromos,
-            savedAt: Date.now(),
-          });
-        } else if (!cancelled) {
-          const cached = loadOfflineSnapshot();
-          if (cached) {
-            setOffers(cached.offers);
-            setStores(cached.stores);
-            setBankPromos(cached.bankPromos);
-            setOfflineInfo(cached.savedAt);
+          if (!cancelled) {
+            setOffers(data.offers ?? []);
+            setBankPromos(data.bankPromos ?? []);
+            setOfflineInfo(null);
+            setLoadingData(false);
           }
-        }
-      } catch {
-        if (!cancelled) {
-          const cached = loadOfflineSnapshot();
-          if (cached) {
-            setOffers(cached.offers);
-            setStores(cached.stores);
-            setBankPromos(cached.bankPromos);
-            setOfflineInfo(cached.savedAt);
+          return data;
+        })
+        .catch(() => {
+          if (!cancelled) {
+            const cached = loadOfflineSnapshot();
+            if (cached) {
+              setOffers(cached.offers);
+              setStores(cached.stores);
+              setBankPromos(cached.bankPromos);
+              setOfflineInfo(cached.savedAt);
+            }
+            setLoadingData(false);
           }
-        }
-      } finally {
-        if (!cancelled) setLoadingData(false);
+          return null;
+        });
+
+      // 2. Descubrimiento de comercios en paralelo (Overpass API puede demorar 2-5s en zonas nuevas)
+      const storesPromise = fetch("/api/stores/discover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lat: location.lat,
+          lng: location.lng,
+          radius,
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) return null;
+          const data = (await res.json()) as { stores: NearbyStore[] };
+          if (!cancelled) {
+            setStores(data.stores ?? []);
+          }
+          return data.stores ?? [];
+        })
+        .catch(() => null)
+        .finally(() => {
+          if (!cancelled) setLoadingStores(false);
+        });
+
+      const [offersData, storesData] = await Promise.all([offersPromise, storesPromise]);
+      if (!cancelled && (offersData || storesData)) {
+        saveOfflineSnapshot({
+          locationLabel: location.label,
+          lat: location.lat,
+          lng: location.lng,
+          offers: offersData?.offers ?? offers,
+          stores: storesData ?? stores,
+          bankPromos: offersData?.bankPromos ?? bankPromos,
+          savedAt: Date.now(),
+        });
       }
     }
 
@@ -363,11 +364,16 @@ export function AprovechaYaApp() {
       {/* Header 30% Basalt Blue */}
       <header className="bg-[#263447] text-[#ECEBE6] px-4 pt-4 pb-4 sticky top-0 z-20">
         <div className="max-w-xl mx-auto flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] text-[#ECEBE6]/70 font-medium tracking-wide uppercase">
-              Radar nacional de ahorro
-            </p>
-            <h1 className="text-xl font-bold tracking-tight">AprovechaYa</h1>
+          <div className="flex items-center gap-2.5">
+            <BrandLogo size={34} />
+            <div>
+              <p className="text-[10px] text-[#ECEBE6]/70 font-medium tracking-wide uppercase leading-none">
+                Radar de ahorro
+              </p>
+              <h1 className="text-lg font-bold tracking-tight leading-tight">
+                AprovechaYa
+              </h1>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -534,13 +540,16 @@ export function AprovechaYaApp() {
 
             {/* Listado de ofertas o estado amigable con comercios detectados */}
             {loadingData ? (
-              <div className="space-y-3">
-                {[1, 2, 3].map((n) => (
-                  <div
-                    key={n}
-                    className="h-28 rounded-2xl bg-[#FFFFFF] border border-[#DAD7CE] animate-pulse"
-                  />
-                ))}
+              <div className="bg-[#FFFFFF] rounded-2xl border border-[#DAD7CE] py-10 px-6 flex flex-col items-center justify-center text-center space-y-3">
+                <BrandLogo size={48} animated />
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-[#263447]">
+                    Buscando ofertas cerca tuyo
+                  </p>
+                  <p className="text-xs text-[#435368]">
+                    Consultando precios en {location.label}...
+                  </p>
+                </div>
               </div>
             ) : filteredOffers.length > 0 ? (
               <section className="space-y-3" aria-label="Ofertas cercanas">
@@ -638,20 +647,35 @@ export function AprovechaYaApp() {
               </section>
             ) : (
               <div className="bg-[#FFFFFF] rounded-2xl border border-[#DAD7CE] p-5 space-y-3">
-                <div className="flex items-start gap-3">
-                  <Store className="w-5 h-5 text-[#FF7A12] shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <h2 className="text-sm font-bold text-[#263447]">
-                      Todavía no hay ofertas cargadas en esta zona
-                    </h2>
-                    <p className="text-xs text-[#435368] leading-relaxed">
-                      Detectamos{" "}
-                      <strong className="text-[#263447]">{stores.length} comercios</strong>{" "}
-                      cerca de <strong>{location.label}</strong>. En la Fase 3 vas a poder
-                      subir la primera oferta sacándole foto al cartel.
-                    </p>
+                {loadingStores ? (
+                  <div className="flex items-center gap-3 py-2">
+                    <BrandLogo size={32} animated />
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-bold text-[#263447]">
+                        Detectando comercios en {location.label}...
+                      </p>
+                      <p className="text-xs text-[#435368]">
+                        Buscando supermercados y autoservicios cercanos.
+                      </p>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="flex items-start gap-3">
+                    <Store className="w-5 h-5 text-[#FF7A12] shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <h2 className="text-sm font-bold text-[#263447]">
+                        Todavía no hay ofertas cargadas en esta zona
+                      </h2>
+                      <p className="text-xs text-[#435368] leading-relaxed">
+                        Detectamos{" "}
+                        <strong className="text-[#263447]">{stores.length} comercios</strong>{" "}
+                        cerca de <strong>{location.label}</strong>. Tocá{" "}
+                        <strong className="text-[#FF7A12]">Cazar oferta</strong> abajo para
+                        subir la primera oferta del barrio sacándole foto al cartel.
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {stores.length > 0 && (
                   <ul className="divide-y divide-[#ECEBE6] pt-1">
