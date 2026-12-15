@@ -1,26 +1,40 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Regla 60 / 30 / 10 — Opción 2 */
+  --bg-porcelain: #ECEBE6;       /* 60% Fondo principal cálido y descansado */
+  --surface-card: #F8F7F4;       /* Superficie elevada sutil sobre porcelain */
+  --surface-white: #FFFFFF;      /* Tarjetas de ofertas de alto contraste */
+  --brand-basalt: #263447;       /* 30% Autoridad, textos principales, navegación */
+  --brand-basalt-soft: #435368;  /* Textos secundarios legibles */
+  --accent-saffron: #FF7A12;     /* 10% Acción principal y badges de oferta */
+  --accent-saffron-hover: #E86804;
+  --border-subtle: #DAD7CE;
+  --status-verified: #1E7E53;    /* Verde sobrio para confirmación vigente */
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: var(--bg-porcelain);
+  --color-foreground: var(--brand-basalt);
+  --color-porcelain: var(--bg-porcelain);
+  --color-basalt: var(--brand-basalt);
+  --color-basalt-soft: var(--brand-basalt-soft);
+  --color-saffron: var(--accent-saffron);
+  --color-saffron-hover: var(--accent-saffron-hover);
+  --color-border-subtle: var(--border-subtle);
+  --color-verified: var(--status-verified);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg-porcelain);
+  color: var(--brand-basalt);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Números tabulares para que los precios siempre queden alineados */
+.price-tabular {
+  font-variant-numeric: tabular-nums;
 }
