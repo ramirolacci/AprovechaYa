@@ -152,7 +152,8 @@ export function CazarOfertaModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#263447]/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-lg bg-[#ECEBE6] rounded-t-3xl sm:rounded-3xl p-5 border border-[#DAD7CE] space-y-4 max-h-[90vh] overflow-y-auto">
+      <div className="w-full sm:max-w-lg bg-[#ECEBE6] rounded-t-[28px] sm:rounded-3xl px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] border border-[#DAD7CE] space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="w-10 h-1 rounded-full bg-[#DAD7CE] mx-auto sm:hidden" />
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-[#263447]">Cazar oferta</h2>

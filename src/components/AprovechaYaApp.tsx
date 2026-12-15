@@ -2,12 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import {
   Camera,
+  Check,
+  ChevronDown,
   List,
-  LogIn,
-  LogOut,
   Map as MapIcon,
   MapPin,
   Search,
@@ -15,8 +14,10 @@ import {
   Store,
   ThumbsDown,
   ThumbsUp,
+  User,
   Wallet,
   WifiOff,
+  X,
 } from "lucide-react";
 import type { BankPromo, NearbyOffer, NearbyStore, OfferCategory } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
@@ -33,6 +34,8 @@ import {
 } from "@/lib/offline-cache";
 import { LocationModal, type FavoriteZone } from "./LocationModal";
 import { ChanguitoView, type ShoppingItem } from "./ChanguitoView";
+import { BilleterasView } from "./BilleterasView";
+import { CuentaView } from "./CuentaView";
 import { AuthModal } from "./AuthModal";
 import { CazarOfertaModal } from "./CazarOfertaModal";
 import { InstallPwaBanner } from "./InstallPwaBanner";
@@ -86,10 +89,13 @@ export function AprovechaYaApp() {
   const [searchText, setSearchText] = useState("");
   const [selectedWallet, setSelectedWallet] = useState<string>("none");
 
-  const [tab, setTab] = useState<"radar" | "changuito">("radar");
+  const [tab, setTab] = useState<"radar" | "billeteras" | "changuito" | "cuenta">(
+    "radar"
+  );
   const [viewMode, setViewMode] = useState<"list" | "map">("list");
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [cazarModalOpen, setCazarModalOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState<"radius" | "wallet" | null>(null);
   const [user, setUser] = useState<{ id: string; email?: string } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [votingId, setVotingId] = useState<string | null>(null);
@@ -376,37 +382,14 @@ export function AprovechaYaApp() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setLocationModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#ECEBE6]/12 hover:bg-[#ECEBE6]/20 px-3 py-1.5 text-xs font-medium text-[#ECEBE6] transition-colors max-w-[160px]"
-            >
-              <MapPin className="w-3.5 h-3.5 text-[#FF7A12] shrink-0" />
-              <span className="truncate">{location.label}</span>
-            </button>
-
-            {user ? (
-              <button
-                type="button"
-                onClick={handleSignOut}
-                title={`Salir (${user.email ?? "usuario"})`}
-                className="inline-flex items-center gap-1 rounded-full bg-[#ECEBE6]/12 hover:bg-[#ECEBE6]/20 px-2.5 py-1.5 text-xs font-medium text-[#ECEBE6]"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Salir</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(true)}
-                className="inline-flex items-center gap-1 rounded-full bg-[#FF7A12] hover:bg-[#E86804] px-3 py-1.5 text-xs font-bold text-white"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>Entrar</span>
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => setLocationModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#ECEBE6]/12 hover:bg-[#ECEBE6]/20 px-3 py-1.5 text-xs font-medium text-[#ECEBE6] transition-colors max-w-[175px]"
+          >
+            <MapPin className="w-3.5 h-3.5 text-[#FF7A12] shrink-0" />
+            <span className="truncate">{location.label}</span>
+          </button>
         </div>
 
         {tab === "radar" && (
@@ -446,16 +429,34 @@ export function AprovechaYaApp() {
             onRemoveItem={removeCartItem}
             offers={offers}
           />
+        ) : tab === "billeteras" ? (
+          <BilleterasView
+            bankPromos={bankPromos}
+            selectedWallet={selectedWallet}
+            onSelectWallet={(wallet) => {
+              setSelectedWallet(wallet);
+              if (wallet !== "none") setTab("radar");
+            }}
+          />
+        ) : tab === "cuenta" ? (
+          <CuentaView
+            user={user}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onSignOut={handleSignOut}
+            onOpenLocation={() => setLocationModalOpen(true)}
+            currentLocationLabel={location.label}
+            favoriteCount={favoriteZones.length}
+          />
         ) : (
           <>
             {/* Categorías esenciales */}
-            <div className="flex gap-2 overflow-x-auto pb-1">
+            <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
               {CATEGORIES.map((cat) => (
                 <button
                   key={cat.value}
                   type="button"
                   onClick={() => setCategory(cat.value)}
-                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all active:scale-95 ${
                     category === cat.value
                       ? "bg-[#263447] text-[#ECEBE6]"
                       : "bg-[#FFFFFF] text-[#263447] border border-[#DAD7CE] hover:border-[#263447]/40"
@@ -466,45 +467,40 @@ export function AprovechaYaApp() {
               ))}
             </div>
 
-            {/* Barra de controles: Radio, Billetera y Vista Lista/Mapa */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <select
-                  aria-label="Radio de búsqueda"
-                  value={radius}
-                  onChange={(e) => setRadius(Number(e.target.value))}
-                  className="rounded-xl bg-[#FFFFFF] border border-[#DAD7CE] px-2.5 py-1.5 text-xs font-semibold text-[#263447] outline-none"
+            {/* Barra de controles estilo app nativa: chips + segmented control */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen("radius")}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#FFFFFF] border border-[#DAD7CE] px-3 py-1.5 text-xs font-semibold text-[#263447] active:scale-95 transition-transform"
                 >
-                  {RADII.map((r) => (
-                    <option key={r.value} value={r.value}>
-                      Radio: {r.label}
-                    </option>
-                  ))}
-                </select>
+                  <span>{RADII.find((r) => r.value === radius)?.label ?? "1,5 km"}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#435368]" />
+                </button>
 
-                <div className="inline-flex items-center gap-1 rounded-xl bg-[#FFFFFF] border border-[#DAD7CE] px-2.5 py-1.5 text-xs font-semibold text-[#263447]">
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen("wallet")}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform ${
+                    selectedWallet !== "none"
+                      ? "bg-[#FF7A12]/10 border-[#FF7A12] text-[#263447]"
+                      : "bg-[#FFFFFF] border-[#DAD7CE] text-[#263447]"
+                  }`}
+                >
                   <Wallet className="w-3.5 h-3.5 text-[#FF7A12]" />
-                  <select
-                    aria-label="Billetera o banco"
-                    value={selectedWallet}
-                    onChange={(e) => setSelectedWallet(e.target.value)}
-                    className="bg-transparent outline-none"
-                  >
-                    <option value="none">Sin billetera</option>
-                    {walletOptions.map((w) => (
-                      <option key={w} value={w}>
-                        {w}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                  <span>
+                    {selectedWallet === "none" ? "Billetera" : selectedWallet}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#435368]" />
+                </button>
               </div>
 
-              <div className="inline-flex rounded-xl bg-[#FFFFFF] border border-[#DAD7CE] p-0.5">
+              <div className="shrink-0 inline-flex rounded-full bg-[#FFFFFF] border border-[#DAD7CE] p-0.5">
                 <button
                   type="button"
                   onClick={() => setViewMode("list")}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                     viewMode === "list"
                       ? "bg-[#263447] text-[#ECEBE6]"
                       : "text-[#435368]"
@@ -516,7 +512,7 @@ export function AprovechaYaApp() {
                 <button
                   type="button"
                   onClick={() => setViewMode("map")}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                     viewMode === "map"
                       ? "bg-[#263447] text-[#ECEBE6]"
                       : "text-[#435368]"
@@ -703,17 +699,104 @@ export function AprovechaYaApp() {
             )}
           </>
         )}
-
-        <footer className="pt-4 pb-2 text-center text-[11px] text-[#435368] flex items-center justify-center gap-3">
-          <Link href="/privacidad" className="hover:text-[#263447] underline">
-            Privacidad
-          </Link>
-          <span>·</span>
-          <Link href="/terminos" className="hover:text-[#263447] underline">
-            Términos de uso
-          </Link>
-        </footer>
       </main>
+
+      {/* Bottom Sheet nativo para Radio o Billetera */}
+      {pickerOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#263447]/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setPickerOpen(null)}
+        >
+          <div
+            className="w-full sm:max-w-sm bg-[#ECEBE6] rounded-t-[28px] sm:rounded-3xl px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] border border-[#DAD7CE] space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-10 h-1 rounded-full bg-[#DAD7CE] mx-auto sm:hidden" />
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-[#263447]">
+                {pickerOpen === "radius"
+                  ? "Radio de búsqueda"
+                  : "Elegir billetera o banco"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setPickerOpen(null)}
+                aria-label="Cerrar"
+                className="p-1.5 rounded-full hover:bg-[#DAD7CE]/60 text-[#263447]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {pickerOpen === "radius" ? (
+                RADII.map((r) => {
+                  const active = radius === r.value;
+                  return (
+                    <button
+                      key={r.value}
+                      type="button"
+                      onClick={() => {
+                        setRadius(r.value);
+                        setPickerOpen(null);
+                      }}
+                      className={`w-full flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition-colors ${
+                        active
+                          ? "bg-[#263447] text-[#ECEBE6] border-[#263447]"
+                          : "bg-[#FFFFFF] text-[#263447] border-[#DAD7CE]"
+                      }`}
+                    >
+                      <span>Hasta {r.label}</span>
+                      {active && <Check className="w-4 h-4 text-[#FF7A12]" />}
+                    </button>
+                  );
+                })
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedWallet("none");
+                      setPickerOpen(null);
+                    }}
+                    className={`w-full flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition-colors ${
+                      selectedWallet === "none"
+                        ? "bg-[#263447] text-[#ECEBE6] border-[#263447]"
+                        : "bg-[#FFFFFF] text-[#263447] border-[#DAD7CE]"
+                    }`}
+                  >
+                    <span>Sin billetera (ver precio base)</span>
+                    {selectedWallet === "none" && (
+                      <Check className="w-4 h-4 text-[#FF7A12]" />
+                    )}
+                  </button>
+                  {walletOptions.map((w) => {
+                    const active = selectedWallet === w;
+                    return (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => {
+                          setSelectedWallet(w);
+                          setPickerOpen(null);
+                        }}
+                        className={`w-full flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition-colors ${
+                          active
+                            ? "bg-[#263447] text-[#ECEBE6] border-[#263447]"
+                            : "bg-[#FFFFFF] text-[#263447] border-[#DAD7CE]"
+                        }`}
+                      >
+                        <span>{w}</span>
+                        {active && <Check className="w-4 h-4 text-[#FF7A12]" />}
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <AuthModal
         open={authModalOpen}
@@ -745,47 +828,86 @@ export function AprovechaYaApp() {
         onRemoveFavorite={handleRemoveFavorite}
       />
 
-      {/* Navegación inferior pensada para una sola mano */}
+      {/* Navegación inferior estilo app nativa con botón central sobresaliente */}
       <nav
         aria-label="Navegación principal"
-        className="fixed bottom-0 inset-x-0 bg-[#FFFFFF] border-t border-[#DAD7CE] px-4 py-2.5 z-30"
+        className="fixed bottom-0 inset-x-0 bg-[#FFFFFF] border-t border-[#DAD7CE] px-2 pt-1.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] z-30 shadow-[0_-2px_10px_rgba(38,52,71,0.06)]"
       >
-        <div className="max-w-xl mx-auto flex items-center justify-around">
+        <div className="max-w-xl mx-auto grid grid-cols-5 items-end">
           <button
             type="button"
             onClick={() => setTab("radar")}
-            className={`flex flex-col items-center gap-1 text-xs ${
+            className={`flex flex-col items-center gap-0.5 py-1 text-[11px] ${
               tab === "radar"
                 ? "text-[#263447] font-bold"
                 : "text-[#435368] font-medium"
             }`}
           >
-            <MapPin className="w-5 h-5" />
+            <MapPin className={`w-5 h-5 ${tab === "radar" ? "text-[#FF7A12]" : ""}`} />
             <span>Cerca</span>
           </button>
 
           <button
             type="button"
-            onClick={handleOpenCazar}
-            className="inline-flex items-center gap-2 rounded-full bg-[#FF7A12] hover:bg-[#E86804] text-white px-5 py-2.5 text-sm font-bold shadow-sm transition-colors"
+            onClick={() => setTab("billeteras")}
+            className={`flex flex-col items-center gap-0.5 py-1 text-[11px] ${
+              tab === "billeteras"
+                ? "text-[#263447] font-bold"
+                : "text-[#435368] font-medium"
+            }`}
           >
-            <Camera className="w-4 h-4" />
-            <span>Cazar oferta</span>
+            <Wallet
+              className={`w-5 h-5 ${tab === "billeteras" ? "text-[#FF7A12]" : ""}`}
+            />
+            <span>Billeteras</span>
           </button>
+
+          {/* Botón central redondo sobresaliente */}
+          <div className="flex flex-col items-center">
+            <button
+              type="button"
+              onClick={handleOpenCazar}
+              aria-label="Cazar oferta"
+              className="-mt-7 w-14 h-14 rounded-full bg-[#FF7A12] hover:bg-[#E86804] active:scale-95 text-white flex items-center justify-center shadow-lg ring-4 ring-[#ECEBE6] transition-all"
+            >
+              <Camera className="w-6 h-6" />
+            </button>
+            <span className="text-[11px] font-bold text-[#263447] mt-1">Cazar</span>
+          </div>
 
           <button
             type="button"
             onClick={() => setTab("changuito")}
-            className={`flex flex-col items-center gap-1 text-xs relative ${
+            className={`flex flex-col items-center gap-0.5 py-1 text-[11px] relative ${
               tab === "changuito"
                 ? "text-[#263447] font-bold"
                 : "text-[#435368] font-medium"
             }`}
           >
-            <ShoppingBag className="w-5 h-5" />
-            <span>
-              Changuito{cartItems.filter((i) => !i.checked).length > 0 ? ` (${cartItems.filter((i) => !i.checked).length})` : ""}
-            </span>
+            <div className="relative">
+              <ShoppingBag
+                className={`w-5 h-5 ${tab === "changuito" ? "text-[#FF7A12]" : ""}`}
+              />
+              {cartItems.filter((i) => !i.checked).length > 0 && (
+                <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 rounded-full bg-[#FF7A12] text-white text-[10px] font-bold flex items-center justify-center px-1">
+                  {cartItems.filter((i) => !i.checked).length}
+                </span>
+              )}
+            </div>
+            <span>Changuito</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("cuenta")}
+            className={`flex flex-col items-center gap-0.5 py-1 text-[11px] ${
+              tab === "cuenta"
+                ? "text-[#263447] font-bold"
+                : "text-[#435368] font-medium"
+            }`}
+          >
+            <User className={`w-5 h-5 ${tab === "cuenta" ? "text-[#FF7A12]" : ""}`} />
+            <span>Cuenta</span>
           </button>
         </div>
       </nav>

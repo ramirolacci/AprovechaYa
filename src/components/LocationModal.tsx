@@ -71,7 +71,8 @@ export function LocationModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#263447]/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-md bg-[#ECEBE6] rounded-t-3xl sm:rounded-3xl p-5 shadow-xl border border-[#DAD7CE] space-y-4 max-h-[85vh] overflow-y-auto">
+      <div className="w-full sm:max-w-md bg-[#ECEBE6] rounded-t-[28px] sm:rounded-3xl px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl border border-[#DAD7CE] space-y-4 max-h-[85vh] overflow-y-auto">
+        <div className="w-10 h-1 rounded-full bg-[#DAD7CE] mx-auto sm:hidden" />
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-[#263447]">Elegir ubicación</h2>
           <button

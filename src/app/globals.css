@@ -32,6 +32,22 @@ body {
   background-color: var(--bg-porcelain);
   color: var(--brand-basalt);
   -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+}
+
+button,
+[role="button"] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Ocultar scrollbar horizontal en chips estilo carrusel nativo */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Números tabulares para que los precios siempre queden alineados */
