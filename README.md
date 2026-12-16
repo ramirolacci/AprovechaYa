@@ -1,36 +1,114 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<div align="center">
+  <img src="public/icon.svg" alt="AprovechaYa Logo" width="72" height="72" />
+  <h1>AprovechaYa</h1>
+  <p>
+    <strong>Radar nacional de ofertas de supermercados y comercios de cercanía en tiempo real.</strong><br />
+    Pensada para cuidar el bolsillo combinando ubicación, descuentos con billeteras virtuales y comunidad.
+  </p>
 
-## Getting Started
+  <p>
+    <img src="https://img.shields.io/badge/Next.js-16-263447?style=flat-square&logo=next.js" alt="Next.js 16" />
+    <img src="https://img.shields.io/badge/React-19-263447?style=flat-square&logo=react" alt="React 19" />
+    <img src="https://img.shields.io/badge/TypeScript-5-263447?style=flat-square&logo=typescript" alt="TypeScript" />
+    <img src="https://img.shields.io/badge/Supabase-PostGIS-FF7A12?style=flat-square&logo=supabase" alt="Supabase PostGIS" />
+    <img src="https://img.shields.io/badge/PWA-Offline_Ready-FF7A12?style=flat-square" alt="PWA" />
+  </p>
+</div>
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Vista previa
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="public/Screenshots/iPhone1.png" alt="Radar de ofertas y ubicación" width="260" />
+    </td>
+    <td align="center" width="50%">
+      <img src="public/Screenshots/iPhone2.png" alt="Billeteras y descuentos del día" width="260" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="public/Screenshots/iPhone3.png" alt="Changuito Inteligente" width="260" />
+    </td>
+    <td align="center" width="50%">
+      <img src="public/Screenshots/iPhone4.png" alt="Cuenta y preferencias" width="260" />
+    </td>
+  </tr>
+</table>
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Funcionalidades principales
 
-## Learn More
+- **Radar geoespacial en toda Argentina:** Detecta automáticamente tu barrio/localidad por GPS (con *reverse geocoding*) o te permite buscar cualquier localidad del país.
+- **Auto-descubrimiento de comercios:** Si abrís la app en una zona nueva, detecta supermercados y autoservicios cercanos mediante **OpenStreetMap (Overpass API)** y los muestra en lista y mapa interactivo (**Leaflet**).
+- **Cruce con billeteras virtuales:** Agenda diaria y cálculo automático de precio final con **Cuenta DNI, MODO, Mercado Pago y Mi Carrefour**, respetando días de vigencia y topes de reintegro.
+- **Changuito Inteligente:** Lista de productos esenciales que cruza tus ítems con las ofertas cercanas ordenadas por menor precio.
+- **Cazar oferta con foto + IA (OCR):** Sacá foto al cartel de la góndola, se limpian los metadatos EXIF en el navegador, se comprime a WebP y (con `GEMINI_API_KEY`) autocompleta producto, precio y promo.
+- **Validación comunitaria y moderación automática:** Botones 👍 / 👎 con trigger en PostgreSQL que oculta ofertas con reportes negativos reiterados.
+- **Actualización programada cada 6 horas:** Netlify Scheduled Function + endpoint `/api/cron/sync-offers` que expira ofertas vencidas e ingesta descuentos vigentes desde catálogos públicos.
+- **PWA instalable y modo offline:** Funciona como acceso directo en Android/iOS y guarda el último snapshot local para consultar precios dentro del súper sin señal.
 
-To learn more about Next.js, take a look at the following resources:
+---
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Stack y arquitectura
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Capa | Tecnología |
+| --- | --- |
+| **Frontend / PWA** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Lucide Icons |
+| **Mapas y Geo** | Leaflet, OpenStreetMap (Overpass API + Nominatim) |
+| **Base de datos y Auth** | Supabase (PostgreSQL + PostGIS `GIST`, Auth SSR, Storage) |
+| **Validación y Seguridad** | Zod, Row Level Security (RLS), limpieza EXIF en `<canvas>`, Rate Limiting, HTTP Security Headers |
+| **Automatización y Deploy** | Netlify + Netlify Scheduled Functions |
 
-## Deploy on Vercel
+---
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Seguridad implementada
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Row Level Security (RLS)** habilitado en todas las tablas (`offers`, `stores`, `offer_votes`, `user_shopping_items`, `user_profiles`, `bank_promos`).
+- **Privacidad de ubicación:** No se almacena historial de recorridos del usuario en el servidor.
+- **Higiene de imágenes:** Eliminación de metadatos EXIF (GPS y modelo de dispositivo) en el cliente antes de subir a Supabase Storage (límite de 2 MB, solo imágenes).
+- **Rate limiting:** Límite de 5 publicaciones cada 10 minutos por usuario en `POST /api/offers`.
+- **Cron protegido:** `POST /api/cron/sync-offers` exige `CRON_SECRET` y usa credenciales de servicio únicamente en servidor.
+
+---
+
+## Instalación y desarrollo local
+
+> Este proyecto utiliza **`pnpm`**.
+
+1. **Clonar e instalar dependencias:**
+   ```bash
+   pnpm install
+   ```
+
+2. **Configurar variables de entorno:**
+   Copiá [.env.example](.env.example) a `.env.local` y completá tus credenciales de Supabase:
+   ```env
+   NEXT_PUBLIC_SUPABASE_URL=https://tu-proyecto.supabase.co
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=tu_publishable_key
+   ```
+   *(Opcionales para funciones de servidor/producción: `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `SYSTEM_BOT_USER_ID`, `GEMINI_API_KEY`).*
+
+3. **Aplicar migraciones SQL en Supabase:**
+   Ejecutá en orden dentro del **SQL Editor** de Supabase:
+   1. `supabase/migrations/20261215000001_init_geospatial_schema.sql`
+   2. `supabase/migrations/20261215000002_rls_and_storage.sql`
+   3. `supabase/migrations/20261215000003_vote_sync_trigger.sql`
+   4. `supabase/seed.sql`
+
+4. **Levantar el servidor de desarrollo:**
+   ```bash
+   pnpm dev
+   ```
+   Abrí [http://localhost:3000](http://localhost:3000).
+
+---
+
+## Scripts disponibles
+
+- `pnpm dev` — Inicia el servidor de desarrollo.
+- `pnpm run build` — Genera el build optimizado de producción.
+- `pnpm run lint` — Ejecuta ESLint.
