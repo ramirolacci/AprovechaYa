@@ -40,6 +40,8 @@ import { AuthModal } from "./AuthModal";
 import { CazarOfertaModal } from "./CazarOfertaModal";
 import { InstallPwaBanner } from "./InstallPwaBanner";
 import { BrandLogo } from "./BrandLogo";
+import { RadarLoader } from "./RadarLoader";
+import { BottomSheet } from "./BottomSheet";
 
 const StoreMap = dynamic(
   () => import("./StoreMap").then((mod) => mod.StoreMap),
@@ -72,16 +74,22 @@ const RADII = [
 
 const STORAGE_KEY_CART = "aprovechaya_changuito_v1";
 const STORAGE_KEY_FAVS = "aprovechaya_favorite_zones_v1";
+const STORAGE_KEY_LAST_LOC = "aprovechaya_last_location_v1";
+
+interface LocationState {
+  lat: number;
+  lng: number;
+  label: string;
+  isGps: boolean;
+}
 
 export function AprovechaYaApp() {
-  // Ubicación por defecto inicial (Hurlingham) hasta que el usuario active GPS o elija su ciudad
-  const [location, setLocation] = useState({
-    lat: -34.5889,
-    lng: -58.6369,
-    label: "Hurlingham",
-    isGps: false,
-  });
+  const [location, setLocation] = useState<LocationState | null>(null);
+  const [locationStatus, setLocationStatus] = useState<
+    "detecting" | "ready" | "needs_choice"
+  >("detecting");
   const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
 
   const [radius, setRadius] = useState(1500);
@@ -159,52 +167,111 @@ export function AprovechaYaApp() {
     return () => subscription.unsubscribe();
   }, []);
 
+  const persistLocation = useCallback((next: LocationState) => {
+    setLocation(next);
+    setLocationStatus("ready");
+    try {
+      window.localStorage.setItem(STORAGE_KEY_LAST_LOC, JSON.stringify(next));
+    } catch {
+      // Ignorar si storage está bloqueado
+    }
+  }, []);
+
+  const resolveGpsLabel = useCallback(
+    async (lat: number, lng: number) => {
+      try {
+        const res = await fetch(`/api/geocode/reverse?lat=${lat}&lng=${lng}`);
+        if (res.ok) {
+          const data = (await res.json()) as { label?: string };
+          if (data.label) {
+            persistLocation({ lat, lng, label: data.label, isGps: true });
+            return;
+          }
+        }
+      } catch {
+        // Fallback si falla reverse geocoding
+      }
+      persistLocation({ lat, lng, label: "Mi ubicación", isGps: true });
+    },
+    [persistLocation]
+  );
+
   const requestGps = useCallback(() => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGpsError(
+        "Tu navegador no soporta GPS o está bloqueado. Buscá tu localidad abajo:"
+      );
+      setLocationStatus("needs_choice");
       setLocationModalOpen(true);
       return;
     }
+    setGpsError(null);
     setGpsLoading(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocation({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          label: "Mi ubicación GPS",
-          isGps: true,
-        });
+      async (pos) => {
+        await resolveGpsLabel(pos.coords.latitude, pos.coords.longitude);
         setGpsLoading(false);
+        setLocationModalOpen(false);
       },
-      () => {
+      (err) => {
         setGpsLoading(false);
+        setGpsError(
+          err.code === 1
+            ? "Permiso de ubicación denegado en el navegador. Buscá tu barrio abajo:"
+            : "No pudimos obtener tu señal GPS ahora. Buscá tu barrio abajo:"
+        );
+        setLocationStatus("needs_choice");
         setLocationModalOpen(true);
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
-  }, []);
+  }, [resolveGpsLabel]);
 
-  // Intentar detectar ubicación automáticamente al abrir
+  // Al abrir: intenta GPS; si falla o no hay permiso, usa última zona guardada o pide elegir
   useEffect(() => {
+    let savedLoc: LocationState | null = null;
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY_LAST_LOC);
+      if (raw) savedLoc = JSON.parse(raw) as LocationState;
+    } catch {
+      // Ignorar
+    }
+
     if (typeof navigator !== "undefined" && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          setLocation({
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            label: "Mi ubicación GPS",
-            isGps: true,
-          });
+          void resolveGpsLabel(pos.coords.latitude, pos.coords.longitude);
         },
         () => {
-          // Si no da permiso, queda en ubicación inicial y puede elegir cualquiera
+          if (savedLoc) {
+            setLocation(savedLoc);
+            setLocationStatus("ready");
+          } else {
+            setLocationStatus("needs_choice");
+            setLoadingData(false);
+            setLoadingStores(false);
+          }
         },
         { timeout: 5000 }
       );
+    } else if (savedLoc) {
+      queueMicrotask(() => {
+        setLocation(savedLoc);
+        setLocationStatus("ready");
+      });
+    } else {
+      queueMicrotask(() => {
+        setLocationStatus("needs_choice");
+        setLoadingData(false);
+        setLoadingStores(false);
+      });
     }
-  }, []);
+  }, [resolveGpsLabel]);
 
   // Cargar ofertas + descubrir comercios cercanos en cualquier localidad del país
   useEffect(() => {
+    if (!location) return;
+    const currentLoc = location;
     let cancelled = false;
     async function loadAreaData() {
       setLoadingData(true);
@@ -213,7 +280,7 @@ export function AprovechaYaApp() {
 
       // 1. Ofertas desde Supabase (rápido ~150ms): no bloqueamos esperando a OpenStreetMap
       const offersPromise = fetch(
-        `/api/offers/nearby?lat=${location.lat}&lng=${location.lng}&radius=${radius}${catParam}`
+        `/api/offers/nearby?lat=${currentLoc.lat}&lng=${currentLoc.lng}&radius=${radius}${catParam}`
       )
         .then(async (res) => {
           if (!res.ok) throw new Error("offers_error");
@@ -248,8 +315,8 @@ export function AprovechaYaApp() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          lat: location.lat,
-          lng: location.lng,
+          lat: currentLoc.lat,
+          lng: currentLoc.lng,
           radius,
         }),
       })
@@ -269,9 +336,9 @@ export function AprovechaYaApp() {
       const [offersData, storesData] = await Promise.all([offersPromise, storesPromise]);
       if (!cancelled && (offersData || storesData)) {
         saveOfflineSnapshot({
-          locationLabel: location.label,
-          lat: location.lat,
-          lng: location.lng,
+          locationLabel: currentLoc.label,
+          lat: currentLoc.lat,
+          lng: currentLoc.lng,
           offers: offersData?.offers ?? offers,
           stores: storesData ?? stores,
           bankPromos: offersData?.bankPromos ?? bankPromos,
@@ -285,7 +352,7 @@ export function AprovechaYaApp() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.lat, location.lng, location.label, radius, category, refreshKey]);
+  }, [location?.lat, location?.lng, location?.label, radius, category, refreshKey]);
 
   function handleSaveFavorite(label: string, lat: number, lng: number) {
     setFavoriteZones((prev) => [
@@ -367,48 +434,38 @@ export function AprovechaYaApp() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#ECEBE6] text-[#263447] pb-24">
-      {/* Header 30% Basalt Blue */}
-      <header className="bg-[#263447] text-[#ECEBE6] px-4 pt-4 pb-4 sticky top-0 z-20">
+      {/* AppBar nativa compacta (30% Basalt Blue) */}
+      <header className="bg-[#263447] text-[#ECEBE6] px-4 py-3 sticky top-0 z-20">
         <div className="max-w-xl mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <BrandLogo size={34} />
-            <div>
-              <p className="text-[10px] text-[#ECEBE6]/70 font-medium tracking-wide uppercase leading-none">
-                Radar de ahorro
-              </p>
-              <h1 className="text-lg font-bold tracking-tight leading-tight">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BrandLogo size={32} className="shrink-0" />
+            <div className="min-w-0">
+              <h1 className="text-base font-bold tracking-tight leading-tight text-[#ECEBE6]">
                 AprovechaYa
               </h1>
+              <p className="text-[11px] text-[#ECEBE6]/70 leading-tight">
+                Radar de ahorro
+              </p>
             </div>
           </div>
 
+          {/* Selector de ubicación limpio sin cápsula artificial */}
           <button
             type="button"
             onClick={() => setLocationModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#ECEBE6]/12 hover:bg-[#ECEBE6]/20 px-3 py-1.5 text-xs font-medium text-[#ECEBE6] transition-colors max-w-[175px]"
+            className="inline-flex items-center gap-1 py-1 pl-2 pr-1 text-xs font-semibold text-[#ECEBE6] active:opacity-70 transition-opacity max-w-[175px]"
           >
             <MapPin className="w-3.5 h-3.5 text-[#FF7A12] shrink-0" />
-            <span className="truncate">{location.label}</span>
+            <span className="truncate">
+              {location?.label ??
+                (locationStatus === "detecting" ? "Ubicando..." : "Elegir zona")}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 text-[#ECEBE6]/65 shrink-0" />
           </button>
         </div>
-
-        {tab === "radar" && (
-          <div className="max-w-xl mx-auto mt-3">
-            <div className="relative">
-              <Search className="w-4 h-4 text-[#435368] absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder="Buscar leche, pan lactal, huevos, aceite..."
-                className="w-full rounded-xl bg-[#FFFFFF] text-[#263447] placeholder:text-[#435368]/70 pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#FF7A12]"
-              />
-            </div>
-          </div>
-        )}
       </header>
 
-      <main className="flex-1 w-full max-w-xl mx-auto px-4 pt-4 space-y-4">
+      <main className="flex-1 flex flex-col w-full max-w-xl mx-auto px-4 pt-4 space-y-4">
         <InstallPwaBanner />
 
         {offlineInfo && (
@@ -444,87 +501,109 @@ export function AprovechaYaApp() {
             onOpenAuth={() => setAuthModalOpen(true)}
             onSignOut={handleSignOut}
             onOpenLocation={() => setLocationModalOpen(true)}
-            currentLocationLabel={location.label}
+            currentLocationLabel={location?.label ?? "Sin elegir"}
             favoriteCount={favoriteZones.length}
           />
         ) : (
           <>
-            {/* Categorías esenciales */}
-            <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-              {CATEGORIES.map((cat) => (
+            {/* Buscador nativo limpio con botón para limpiar */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#435368] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Buscar leche, pan lactal, huevos..."
+                className="w-full rounded-2xl bg-[#FFFFFF] shadow-[0_1px_2px_rgba(38,52,71,0.06)] text-[#263447] placeholder:text-[#435368]/60 pl-10 pr-9 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#FF7A12]/40"
+              />
+              {searchText && (
                 <button
-                  key={cat.value}
                   type="button"
-                  onClick={() => setCategory(cat.value)}
-                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all active:scale-95 ${
-                    category === cat.value
-                      ? "bg-[#263447] text-[#ECEBE6]"
-                      : "bg-[#FFFFFF] text-[#263447] border border-[#DAD7CE] hover:border-[#263447]/40"
-                  }`}
+                  onClick={() => setSearchText("")}
+                  aria-label="Limpiar búsqueda"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[#435368] hover:bg-[#ECEBE6]"
                 >
-                  {cat.label}
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              ))}
+              )}
             </div>
 
-            {/* Barra de controles estilo app nativa: chips + segmented control */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-                <button
-                  type="button"
-                  onClick={() => setPickerOpen("radius")}
-                  className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#FFFFFF] border border-[#DAD7CE] px-3 py-1.5 text-xs font-semibold text-[#263447] active:scale-95 transition-transform"
-                >
-                  <span>{RADII.find((r) => r.value === radius)?.label ?? "1,5 km"}</span>
-                  <ChevronDown className="w-3.5 h-3.5 text-[#435368]" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPickerOpen("wallet")}
-                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform ${
-                    selectedWallet !== "none"
-                      ? "bg-[#FF7A12]/10 border-[#FF7A12] text-[#263447]"
-                      : "bg-[#FFFFFF] border-[#DAD7CE] text-[#263447]"
-                  }`}
-                >
-                  <Wallet className="w-3.5 h-3.5 text-[#FF7A12]" />
-                  <span>
-                    {selectedWallet === "none" ? "Billetera" : selectedWallet}
-                  </span>
-                  <ChevronDown className="w-3.5 h-3.5 text-[#435368]" />
-                </button>
-              </div>
-
-              <div className="shrink-0 inline-flex rounded-full bg-[#FFFFFF] border border-[#DAD7CE] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("list")}
-                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                    viewMode === "list"
-                      ? "bg-[#263447] text-[#ECEBE6]"
-                      : "text-[#435368]"
-                  }`}
-                >
-                  <List className="w-3.5 h-3.5" />
-                  Lista
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("map")}
-                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                    viewMode === "map"
-                      ? "bg-[#263447] text-[#ECEBE6]"
-                      : "text-[#435368]"
-                  }`}
-                >
-                  <MapIcon className="w-3.5 h-3.5" />
-                  Mapa
-                </button>
-              </div>
+            {/* Categorías estilo tabs nativas con indicador inferior (sin cápsulas repetitivas) */}
+            <div className="flex gap-5 overflow-x-auto no-scrollbar border-b border-[#DAD7CE]">
+              {CATEGORIES.map((cat) => {
+                const active = category === cat.value;
+                return (
+                  <button
+                    key={cat.value}
+                    type="button"
+                    onClick={() => setCategory(cat.value)}
+                    className={`shrink-0 pb-2 text-xs transition-colors relative ${
+                      active
+                        ? "text-[#263447] font-bold"
+                        : "text-[#435368] font-medium hover:text-[#263447]"
+                    }`}
+                  >
+                    {cat.label}
+                    {active && (
+                      <span className="absolute bottom-0 inset-x-0 h-[2.5px] rounded-full bg-[#FF7A12]" />
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
-            {viewMode === "map" && (
+            {/* Barra de controles tonal (sin bordes duros) — solo visible cuando hay zona elegida */}
+            {location && locationStatus === "ready" && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  <button
+                    type="button"
+                    onClick={() => setPickerOpen("radius")}
+                    className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-[#E2E0D9] hover:bg-[#DAD7CE] px-2.5 py-1.5 text-xs font-semibold text-[#263447] active:scale-95 transition-all"
+                  >
+                    <span>{RADII.find((r) => r.value === radius)?.label ?? "1,5 km"}</span>
+                    <ChevronDown className="w-3.5 h-3.5 text-[#435368]" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPickerOpen("wallet")}
+                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold active:scale-95 transition-all ${
+                      selectedWallet !== "none"
+                        ? "bg-[#FF7A12]/15 text-[#263447]"
+                        : "bg-[#E2E0D9] hover:bg-[#DAD7CE] text-[#263447]"
+                    }`}
+                  >
+                    <Wallet className="w-3.5 h-3.5 text-[#FF7A12]" />
+                    <span>
+                      {selectedWallet === "none" ? "Billetera" : selectedWallet}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-[#435368]" />
+                  </button>
+                </div>
+
+                {/* Toggle único estilo app nativa (Mercado Libre / Airbnb) */}
+                <button
+                  type="button"
+                  onClick={() => setViewMode(viewMode === "list" ? "map" : "list")}
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-[#263447] text-[#ECEBE6] px-3 py-1.5 text-xs font-semibold active:scale-95 transition-all"
+                >
+                  {viewMode === "list" ? (
+                    <>
+                      <MapIcon className="w-3.5 h-3.5 text-[#FF7A12]" />
+                      <span>Ver mapa</span>
+                    </>
+                  ) : (
+                    <>
+                      <List className="w-3.5 h-3.5 text-[#FF7A12]" />
+                      <span>Ver lista</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {viewMode === "map" && location && (
               <StoreMap
                 centerLat={location.lat}
                 centerLng={location.lng}
@@ -535,18 +614,42 @@ export function AprovechaYaApp() {
             )}
 
             {/* Listado de ofertas o estado amigable con comercios detectados */}
-            {loadingData ? (
-              <div className="bg-[#FFFFFF] rounded-2xl border border-[#DAD7CE] py-10 px-6 flex flex-col items-center justify-center text-center space-y-3">
-                <BrandLogo size={48} animated />
-                <div className="space-y-1">
-                  <p className="text-sm font-bold text-[#263447]">
-                    Buscando ofertas cerca tuyo
-                  </p>
-                  <p className="text-xs text-[#435368]">
-                    Consultando precios en {location.label}...
+            {locationStatus === "needs_choice" || !location ? (
+              <div className="flex-1 flex flex-col items-center justify-center min-h-[44dvh] text-center px-2 space-y-5">
+                <div className="w-16 h-16 rounded-full bg-[#263447] flex items-center justify-center shadow-sm">
+                  <MapPin className="w-7 h-7 text-[#FF7A12]" />
+                </div>
+                <div className="space-y-1.5 max-w-xs">
+                  <h2 className="text-lg font-bold text-[#263447]">
+                    ¿Dónde querés buscar ofertas?
+                  </h2>
+                  <p className="text-xs text-[#435368] leading-relaxed">
+                    Activá tu GPS o elegí tu barrio para ver los supermercados y promos
+                    cerca tuyo.
                   </p>
                 </div>
+                <div className="w-full max-w-xs space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={requestGps}
+                    className="w-full rounded-2xl bg-[#FF7A12] hover:bg-[#E86804] text-white py-3.5 text-sm font-bold active:scale-[0.98] transition-all"
+                  >
+                    Usar mi ubicación actual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLocationModalOpen(true)}
+                    className="w-full rounded-2xl bg-[#E2E0D9] hover:bg-[#DAD7CE] text-[#263447] py-3.5 text-sm font-semibold active:scale-[0.98] transition-all"
+                  >
+                    Elegir localidad manualmente
+                  </button>
+                </div>
               </div>
+            ) : loadingData ? (
+              <RadarLoader
+                label="Buscando ofertas cerca tuyo"
+                sublabel={`Explorando ${location.label}...`}
+              />
             ) : filteredOffers.length > 0 ? (
               <section className="space-y-3" aria-label="Ofertas cercanas">
                 {filteredOffers.map((offer) => {
@@ -641,37 +744,29 @@ export function AprovechaYaApp() {
                   );
                 })}
               </section>
+            ) : loadingStores ? (
+              <RadarLoader
+                compact
+                label={`Detectando comercios en ${location.label}`}
+                sublabel="Buscando supermercados y autoservicios cercanos..."
+              />
             ) : (
               <div className="bg-[#FFFFFF] rounded-2xl border border-[#DAD7CE] p-5 space-y-3">
-                {loadingStores ? (
-                  <div className="flex items-center gap-3 py-2">
-                    <BrandLogo size={32} animated />
-                    <div className="space-y-0.5">
-                      <p className="text-sm font-bold text-[#263447]">
-                        Detectando comercios en {location.label}...
-                      </p>
-                      <p className="text-xs text-[#435368]">
-                        Buscando supermercados y autoservicios cercanos.
-                      </p>
-                    </div>
+                <div className="flex items-start gap-3">
+                  <Store className="w-5 h-5 text-[#FF7A12] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <h2 className="text-sm font-bold text-[#263447]">
+                      Todavía no hay ofertas cargadas en esta zona
+                    </h2>
+                    <p className="text-xs text-[#435368] leading-relaxed">
+                      Detectamos{" "}
+                      <strong className="text-[#263447]">{stores.length} comercios</strong>{" "}
+                      cerca de <strong>{location.label}</strong>. Tocá{" "}
+                      <strong className="text-[#FF7A12]">Cazar</strong> abajo para
+                      subir la primera oferta del barrio sacándole foto al cartel.
+                    </p>
                   </div>
-                ) : (
-                  <div className="flex items-start gap-3">
-                    <Store className="w-5 h-5 text-[#FF7A12] shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                      <h2 className="text-sm font-bold text-[#263447]">
-                        Todavía no hay ofertas cargadas en esta zona
-                      </h2>
-                      <p className="text-xs text-[#435368] leading-relaxed">
-                        Detectamos{" "}
-                        <strong className="text-[#263447]">{stores.length} comercios</strong>{" "}
-                        cerca de <strong>{location.label}</strong>. Tocá{" "}
-                        <strong className="text-[#FF7A12]">Cazar oferta</strong> abajo para
-                        subir la primera oferta del barrio sacándole foto al cartel.
-                      </p>
-                    </div>
-                  </div>
-                )}
+                </div>
 
                 {stores.length > 0 && (
                   <ul className="divide-y divide-[#ECEBE6] pt-1">
@@ -702,42 +797,78 @@ export function AprovechaYaApp() {
       </main>
 
       {/* Bottom Sheet nativo para Radio o Billetera */}
-      {pickerOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-[#263447]/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setPickerOpen(null)}
-        >
-          <div
-            className="w-full sm:max-w-sm bg-[#ECEBE6] rounded-t-[28px] sm:rounded-3xl px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] border border-[#DAD7CE] space-y-3"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-10 h-1 rounded-full bg-[#DAD7CE] mx-auto sm:hidden" />
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-[#263447]">
-                {pickerOpen === "radius"
-                  ? "Radio de búsqueda"
-                  : "Elegir billetera o banco"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setPickerOpen(null)}
-                aria-label="Cerrar"
-                className="p-1.5 rounded-full hover:bg-[#DAD7CE]/60 text-[#263447]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <BottomSheet
+        open={pickerOpen !== null}
+        onClose={() => setPickerOpen(null)}
+        maxWidthClass="sm:max-w-sm"
+      >
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-[#263447]">
+              {pickerOpen === "radius"
+                ? "Radio de búsqueda"
+                : "Elegir billetera o banco"}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setPickerOpen(null)}
+              aria-label="Cerrar"
+              className="p-1.5 rounded-full hover:bg-[#DAD7CE]/60 text-[#263447]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            <div className="space-y-2">
-              {pickerOpen === "radius" ? (
-                RADII.map((r) => {
-                  const active = radius === r.value;
+          <div className="space-y-2">
+            {pickerOpen === "radius" ? (
+              RADII.map((r) => {
+                const active = radius === r.value;
+                return (
+                  <button
+                    key={r.value}
+                    type="button"
+                    onClick={() => {
+                      setRadius(r.value);
+                      setPickerOpen(null);
+                    }}
+                    className={`w-full flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition-colors ${
+                      active
+                        ? "bg-[#263447] text-[#ECEBE6] border-[#263447]"
+                        : "bg-[#FFFFFF] text-[#263447] border-[#DAD7CE]"
+                    }`}
+                  >
+                    <span>Hasta {r.label}</span>
+                    {active && <Check className="w-4 h-4 text-[#FF7A12]" />}
+                  </button>
+                );
+              })
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedWallet("none");
+                    setPickerOpen(null);
+                  }}
+                  className={`w-full flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition-colors ${
+                    selectedWallet === "none"
+                      ? "bg-[#263447] text-[#ECEBE6] border-[#263447]"
+                      : "bg-[#FFFFFF] text-[#263447] border-[#DAD7CE]"
+                  }`}
+                >
+                  <span>Sin billetera (ver precio base)</span>
+                  {selectedWallet === "none" && (
+                    <Check className="w-4 h-4 text-[#FF7A12]" />
+                  )}
+                </button>
+                {walletOptions.map((w) => {
+                  const active = selectedWallet === w;
                   return (
                     <button
-                      key={r.value}
+                      key={w}
                       type="button"
                       onClick={() => {
-                        setRadius(r.value);
+                        setSelectedWallet(w);
                         setPickerOpen(null);
                       }}
                       className={`w-full flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition-colors ${
@@ -746,57 +877,16 @@ export function AprovechaYaApp() {
                           : "bg-[#FFFFFF] text-[#263447] border-[#DAD7CE]"
                       }`}
                     >
-                      <span>Hasta {r.label}</span>
+                      <span>{w}</span>
                       {active && <Check className="w-4 h-4 text-[#FF7A12]" />}
                     </button>
                   );
-                })
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedWallet("none");
-                      setPickerOpen(null);
-                    }}
-                    className={`w-full flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition-colors ${
-                      selectedWallet === "none"
-                        ? "bg-[#263447] text-[#ECEBE6] border-[#263447]"
-                        : "bg-[#FFFFFF] text-[#263447] border-[#DAD7CE]"
-                    }`}
-                  >
-                    <span>Sin billetera (ver precio base)</span>
-                    {selectedWallet === "none" && (
-                      <Check className="w-4 h-4 text-[#FF7A12]" />
-                    )}
-                  </button>
-                  {walletOptions.map((w) => {
-                    const active = selectedWallet === w;
-                    return (
-                      <button
-                        key={w}
-                        type="button"
-                        onClick={() => {
-                          setSelectedWallet(w);
-                          setPickerOpen(null);
-                        }}
-                        className={`w-full flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition-colors ${
-                          active
-                            ? "bg-[#263447] text-[#ECEBE6] border-[#263447]"
-                            : "bg-[#FFFFFF] text-[#263447] border-[#DAD7CE]"
-                        }`}
-                      >
-                        <span>{w}</span>
-                        {active && <Check className="w-4 h-4 text-[#FF7A12]" />}
-                      </button>
-                    );
-                  })}
-                </>
-              )}
-            </div>
+                })}
+              </>
+            )}
           </div>
         </div>
-      )}
+      </BottomSheet>
 
       <AuthModal
         open={authModalOpen}
@@ -817,11 +907,13 @@ export function AprovechaYaApp() {
       <LocationModal
         open={locationModalOpen}
         onClose={() => setLocationModalOpen(false)}
-        onSelectLocation={(lat, lng, label) =>
-          setLocation({ lat, lng, label, isGps: false })
-        }
+        onSelectLocation={(lat, lng, label) => {
+          setGpsError(null);
+          persistLocation({ lat, lng, label, isGps: false });
+        }}
         onRequestGps={requestGps}
         gpsLoading={gpsLoading}
+        gpsError={gpsError}
         currentLocation={location}
         favoriteZones={favoriteZones}
         onSaveFavorite={handleSaveFavorite}

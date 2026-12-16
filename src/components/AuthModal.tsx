@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Mail, Lock, X, CheckCircle2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { BottomSheet } from "./BottomSheet";
 
 interface AuthModalProps {
   open: boolean;
@@ -17,8 +18,6 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [magicSent, setMagicSent] = useState(false);
-
-  if (!open) return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -64,9 +63,8 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#263447]/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-md bg-[#ECEBE6] rounded-t-[28px] sm:rounded-3xl px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] border border-[#DAD7CE] space-y-4">
-        <div className="w-10 h-1 rounded-full bg-[#DAD7CE] mx-auto sm:hidden" />
+    <BottomSheet open={open} onClose={onClose} maxWidthClass="sm:max-w-md">
+      <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-[#263447]">
@@ -189,6 +187,6 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
           </form>
         )}
       </div>
-    </div>
+    </BottomSheet>
   );
 }

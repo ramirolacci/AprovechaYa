@@ -6,6 +6,10 @@ export const metadata: Metadata = {
   title: "AprovechaYa — Ofertas reales cerca tuyo",
   description:
     "Encontrá ofertas de supermercado y comercios de cercanía en tiempo real en toda Argentina.",
+  icons: {
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/icon.svg", type: "image/svg+xml" }],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

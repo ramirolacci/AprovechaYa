@@ -5,6 +5,7 @@ import { Camera, Upload, X, ShieldCheck } from "lucide-react";
 import type { NearbyStore, OfferCategory, PromoType } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
 import { stripExifAndCompress } from "@/lib/image-utils";
+import { BottomSheet } from "./BottomSheet";
 
 interface CazarOfertaModalProps {
   open: boolean;
@@ -54,8 +55,6 @@ export function CazarOfertaModal({
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  if (!open) return null;
 
   const activeStore =
     stores.find((s) => s.id === selectedStoreId) ?? stores[0] ?? null;
@@ -151,9 +150,8 @@ export function CazarOfertaModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#263447]/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-lg bg-[#ECEBE6] rounded-t-[28px] sm:rounded-3xl px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] border border-[#DAD7CE] space-y-4 max-h-[90vh] overflow-y-auto">
-        <div className="w-10 h-1 rounded-full bg-[#DAD7CE] mx-auto sm:hidden" />
+    <BottomSheet open={open} onClose={onClose} maxWidthClass="sm:max-w-lg">
+      <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-[#263447]">Cazar oferta</h2>
@@ -350,6 +348,6 @@ export function CazarOfertaModal({
           </button>
         </form>
       </div>
-    </div>
+    </BottomSheet>
   );
 }
