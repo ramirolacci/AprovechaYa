@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Camera, Upload, X, ShieldCheck } from "lucide-react";
+import { Camera, ShieldCheck, Sparkles, Upload, X } from "lucide-react";
 import type { NearbyStore, OfferCategory, PromoType } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
 import { stripExifAndCompress } from "@/lib/image-utils";
@@ -52,18 +52,73 @@ export function CazarOfertaModal({
   const [unitLabel, setUnitLabel] = useState("unidad");
 
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [cleanBlob, setCleanBlob] = useState<Blob | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [ocrReading, setOcrReading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const activeStore =
     stores.find((s) => s.id === selectedStoreId) ?? stores[0] ?? null;
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setPhotoFile(file);
     setPhotoPreview(URL.createObjectURL(file));
+
+    try {
+      const processed = await stripExifAndCompress(file);
+      setCleanBlob(processed);
+
+      // Intentar autocompletar leyendo el cartel con IA/OCR
+      setOcrReading(true);
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = reader.result as string;
+          resolve(result.split(",")[1] ?? "");
+        };
+        reader.onerror = () => reject(new Error("read_error"));
+        reader.readAsDataURL(processed);
+      });
+
+      const res = await fetch("/api/offers/ocr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: base64, mimeType: "image/webp" }),
+      });
+
+      if (res.ok) {
+        const data = (await res.json()) as {
+          available?: boolean;
+          extracted?: {
+            title?: string;
+            brand?: string | null;
+            category?: OfferCategory;
+            promo_type?: PromoType;
+            offer_price_ars?: number | null;
+            regular_price_ars?: number | null;
+            unit_label?: string;
+          } | null;
+        };
+
+        if (data.available && data.extracted) {
+          const ext = data.extracted;
+          if (ext.title) setTitle(ext.title);
+          if (ext.brand) setBrand(ext.brand);
+          if (ext.category) setCategory(ext.category);
+          if (ext.promo_type) setPromoType(ext.promo_type);
+          if (ext.offer_price_ars) setOfferPrice(String(ext.offer_price_ars));
+          if (ext.regular_price_ars) setRegularPrice(String(ext.regular_price_ars));
+          if (ext.unit_label) setUnitLabel(ext.unit_label);
+        }
+      }
+    } catch {
+      // Si falla OCR o compresión previa, el usuario completa manualmente sin bloqueo
+    } finally {
+      setOcrReading(false);
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -87,13 +142,13 @@ export function CazarOfertaModal({
       let uploadedPath: string | null = null;
 
       if (photoFile) {
-        // Limpiamos metadatos EXIF y comprimimos antes de subir
-        const cleanBlob = await stripExifAndCompress(photoFile);
+        // Reutilizamos el blob ya comprimido y sin EXIF (o lo procesamos ahora)
+        const blobToUpload = cleanBlob ?? (await stripExifAndCompress(photoFile));
         const supabase = createClient();
         const fileName = `${userId}/${Date.now()}.webp`;
         const { error: uploadErr } = await supabase.storage
           .from("offer-images")
-          .upload(fileName, cleanBlob, {
+          .upload(fileName, blobToUpload, {
             contentType: "image/webp",
             upsert: false,
           });
@@ -139,6 +194,7 @@ export function CazarOfertaModal({
       setOfferPrice("");
       setRegularPrice("");
       setPhotoFile(null);
+      setCleanBlob(null);
       setPhotoPreview(null);
       onPublished();
       onClose();
@@ -185,7 +241,16 @@ export function CazarOfertaModal({
                     className="w-16 h-16 object-cover rounded-xl border border-[#DAD7CE]"
                   />
                   <div className="text-xs text-[#263447]">
-                    <p className="font-semibold">Foto lista para subir</p>
+                    <p className="font-semibold flex items-center gap-1.5">
+                      {ocrReading ? (
+                        <>
+                          <Sparkles className="w-3.5 h-3.5 text-[#FF7A12] animate-pulse" />
+                          <span>Leyendo cartel...</span>
+                        </>
+                      ) : (
+                        "Foto lista para subir"
+                      )}
+                    </p>
                     <p className="text-[#435368] inline-flex items-center gap-1 mt-0.5">
                       <ShieldCheck className="w-3.5 h-3.5 text-[#1E7E53]" />
                       Se limpia ubicación/EXIF antes de enviar
