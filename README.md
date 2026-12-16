@@ -7,10 +7,10 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Next.js-16-263447?style=flat-square&logo=next.js" alt="Next.js 16" />
-    <img src="https://img.shields.io/badge/React-19-263447?style=flat-square&logo=react" alt="React 19" />
-    <img src="https://img.shields.io/badge/TypeScript-5-263447?style=flat-square&logo=typescript" alt="TypeScript" />
-    <img src="https://img.shields.io/badge/Supabase-PostGIS-FF7A12?style=flat-square&logo=supabase" alt="Supabase PostGIS" />
+    <img src="https://img.shields.io/badge/Next-%23000.svg?style=for-the-badge&logo=next.js&logoColor=white" alt="Next.js 16" />
+    <img src="https://img.shields.io/badge/react-%2320232a.svg?style=for-the-badge&logo=react&logoColor=%2361DAFB" alt="React 19" />
+    <img src="https://img.shields.io/badge/typescript-%23007ACC.svg?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+    <img src="https://img.shields.io/badge/Supabase-%233ECF8E.svg?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase PostGIS" />
     <img src="https://img.shields.io/badge/PWA-Offline_Ready-FF7A12?style=flat-square" alt="PWA" />
   </p>
 </div>
@@ -19,24 +19,26 @@
 
 ## Vista previa
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="public/Screenshots/iPhone1.png" alt="Radar de ofertas y ubicación" width="260" />
-    </td>
-    <td align="center" width="50%">
-      <img src="public/Screenshots/iPhone2.png" alt="Billeteras y descuentos del día" width="260" />
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="public/Screenshots/iPhone3.png" alt="Changuito Inteligente" width="260" />
-    </td>
-    <td align="center" width="50%">
-      <img src="public/Screenshots/iPhone4.png" alt="Cuenta y preferencias" width="260" />
-    </td>
-  </tr>
-</table>
+<div align="center">
+  <table align="center">
+    <tr>
+      <td align="center">
+        <img src="public/Screenshots/iPhone1.png" alt="Radar de ofertas y ubicación" width="260" />
+      </td>
+      <td align="center">
+        <img src="public/Screenshots/iPhone2.png" alt="Billeteras y descuentos del día" width="260" />
+      </td>
+    </tr>
+    <tr>
+      <td align="center">
+        <img src="public/Screenshots/iPhone3.png" alt="Changuito Inteligente" width="260" />
+      </td>
+      <td align="center">
+        <img src="public/Screenshots/iPhone4.png" alt="Cuenta y preferencias" width="260" />
+      </td>
+    </tr>
+  </table>
+</div>
 
 ---
 
