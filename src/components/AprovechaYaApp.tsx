@@ -528,8 +528,8 @@ export function AprovechaYaApp() {
               )}
             </div>
 
-            {/* Categorías estilo tabs nativas con indicador inferior (sin cápsulas repetitivas) */}
-            <div className="flex gap-5 overflow-x-auto no-scrollbar border-b border-[#DAD7CE]">
+            {/* Categorías estilo tabs nativas de borde a borde */}
+            <div className="-mx-4 px-4 flex gap-5 overflow-x-auto no-scrollbar border-b border-[#DAD7CE]">
               {CATEGORIES.map((cat) => {
                 const active = category === cat.value;
                 return (
